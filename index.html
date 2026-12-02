@@ -44,6 +44,7 @@ button{font:inherit;cursor:pointer}
 .win-card{background:var(--cream);border:4px solid var(--ink);border-radius:24px;padding:26px 28px;text-align:center;max-width:360px;box-shadow:0 8px 0 var(--ink)}
 .win-card h2{margin:0 0 8px;font-size:30px;color:var(--berry);text-wrap:balance}
 .win-card p{margin:0 0 18px;font-size:16px;line-height:1.5}
+.win-actions{display:flex;flex-direction:column;gap:10px}
 @media (max-width:560px){.pill{font-size:19px}.hint{font-size:14px}.help{display:none}.bar{width:70px}}
 @media (prefers-reduced-motion:reduce){.pill{transition:none}}
 </style>
@@ -56,14 +57,17 @@ button{font:inherit;cursor:pointer}
 </div>
 <div class="bottom">
   <div class="chip">托盤 <b id="tray">0/6</b></div>
-  <div class="chip progress">完成度 <span class="bar"><i id="prog"></i></span> <b id="progN">0%</b></div>
+  <div class="chip progress"><span id="mapName">糖霜甜點街</span> <span class="bar"><i id="prog"></i></span> <b id="progN">0%</b></div>
   <div class="help">拖曳畫面或用方向鍵 / WASD 移動・雙指或滾輪縮放</div>
 </div>
 <div class="win" id="win" hidden>
   <div class="win-card">
-    <h2>糖霜城堡完工！</h2>
-    <p>整條甜點街都開張了。每台設備旁的金色圓圈還能繼續升級到 Lv5，把完成度衝到 100%。</p>
-    <button class="btn" id="winClose" type="button">繼續經營</button>
+    <h2 id="winTitle">城堡完工！</h2>
+    <p id="winText"></p>
+    <div class="win-actions">
+      <button class="btn warn" id="winNext" type="button">前往下一間店</button>
+      <button class="btn" id="winClose" type="button">留下來繼續經營</button>
+    </div>
   </div>
 </div>
 
@@ -71,12 +75,16 @@ button{font:inherit;cursor:pointer}
 (() => {
 const C = document.getElementById('c'), ctx = C.getContext('2d');
 const $money = document.getElementById('money'), $pill = document.getElementById('pill'), $hint = document.getElementById('hint'), $tray = document.getElementById('tray');
-const $prog = document.getElementById('prog'), $progN = document.getElementById('progN');
+const $prog = document.getElementById('prog'), $progN = document.getElementById('progN'), $mapName = document.getElementById('mapName');
 const EMO = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
 const TXT = '"Fredoka","Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
 const INK = '#4b2536';
-const ITEMS = {cookie:'🍪',strawberry:'🍓',cake:'🍰',milk:'🥛',shake:'🥤',donut:'🍩'};
-const NAMES = {cookie:'餅乾',strawberry:'草莓',cake:'蛋糕',milk:'牛奶',shake:'奶昔',donut:'甜甜圈'};
+const ITEMS = {cookie:'🍪',strawberry:'🍓',cake:'🍰',milk:'🥛',shake:'🥤',donut:'🍩',
+  icecream:'🍦',mango:'🥭',shaved:'🍧',coconut:'🥥',punch:'🍹',waffle:'🧇',
+  choco:'🍫',blueberry:'🫐',cupcake:'🧁',honey:'🍯',pancake:'🥞',candy:'🍭'};
+const NAMES = {cookie:'餅乾',strawberry:'草莓',cake:'蛋糕',milk:'牛奶',shake:'奶昔',donut:'甜甜圈',
+  icecream:'甜筒',mango:'芒果',shaved:'芒果冰',coconut:'椰子',punch:'椰子特調',waffle:'鬆餅',
+  choco:'巧克力',blueberry:'藍莓',cupcake:'杯子蛋糕',honey:'蜂蜜',pancake:'鬆餅塔',candy:'棒棒糖'};
 const SAVE_KEY = 'sugarfrost-bakery-v1';
 const MAX_LV = 5;
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -84,7 +92,8 @@ const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // ---------- world ----------
 const BASE_AREA = [600,800,400,400];
 const STREET = [1000,500,720,1000];
-const DEFS = [
+// one shared layout; each map swaps in its own desserts, names and colors
+const TEMPLATE = [
   {id:'oven1',kind:'producer',style:'oven',name:'餅乾烤箱',icon:'🍪',x:700,y:890,out:'cookie',time:1.5,max:8,color:'#f0a77f',start:true},
   {id:'counter1',kind:'counter',name:'餅乾櫃',icon:'🍪',x:930,y:890,sell:'cookie',price:3,color:'#f9c9d4',start:true},
   {id:'oven2',kind:'producer',style:'oven',name:'第二台烤箱',icon:'🍪',x:700,y:1050,out:'cookie',time:1.5,max:8,color:'#f0a77f',cost:15,req:['oven1']},
@@ -99,7 +108,7 @@ const DEFS = [
   {id:'shakeM',kind:'producer',style:'machine',name:'奶昔機',icon:'🥤',x:660,y:1330,inp:'milk',out:'shake',time:1.8,max:8,color:'#cbb8ee',cost:200,req:['milk']},
   {id:'counter3',kind:'counter',name:'飲料吧',icon:'🥤',x:930,y:1330,sell:'shake',price:11,color:'#dccff5',cost:160,req:['shakeM']},
   {id:'helper2',kind:'helper',name:'草莓小幫手',icon:'🧑‍🍳',x:300,y:990,from:'berry',to:'cakeM',cost:220,req:['helper1','shoes']},
-  {id:'helper3',kind:'helper',name:'蛋糕小幫手',icon:'🧑‍🍳',x:650,y:590,from:'cakeM',to:'counter2',cost:280,req:['helper2','seats']},
+  {id:'helper3',kind:'helper',name:'蛋糕小幫手',icon:'🧑‍🍳',x:650,y:760,from:'cakeM',to:'counter2',cost:280,req:['helper2','seats']},
   {id:'donut',kind:'producer',style:'fryer',name:'甜甜圈炸鍋',icon:'🍩',x:420,y:640,out:'donut',time:1.8,max:8,color:'#f6d08e',cost:300,req:['counter3'],area:[250,500,350,300]},
   {id:'counter4',kind:'counter',name:'甜甜圈櫃',icon:'🍩',x:930,y:620,sell:'donut',price:14,color:'#fbe2b6',cost:240,req:['donut']},
   {id:'helper4',kind:'helper',name:'牛奶小幫手',icon:'🧑‍🍳',x:540,y:1440,from:'milk',to:'shakeM',cost:320,req:['counter3','helper3']},
@@ -107,13 +116,73 @@ const DEFS = [
   {id:'helper6',kind:'helper',name:'甜甜圈小幫手',icon:'🧑‍🍳',x:540,y:740,from:'donut',to:'counter4',cost:420,req:['counter4']},
   {id:'castle',kind:'upgrade',name:'糖霜城堡',icon:'🏰',x:800,y:380,effect:'win',cost:900,req:['counter4','helper5'],area:[600,260,400,240]},
 ];
-const DEF = Object.fromEntries(DEFS.map(d => [d.id, d]));
-const LEVELABLE = DEFS.filter(d => d.kind === 'producer' || d.kind === 'counter');
+const MAPS = [
+  {name:'糖霜甜點街', title:'糖霜甜點屋',
+    theme:{bg:['#d6efe2','#bfe2cf'], grass:['rgba(90,160,110,.35)','rgba(255,255,255,.45)'], flowers:['#ff9fb8','#fff','#ffd76a','#b9a3ec'], deco:null,
+      street:{base:'#e9dccb', a:'#f4eadc', b:'#efe1cf', edge:'#d7c3ad', sh:'rgba(150,115,90,.25)'}, tree:{leaf:'#8fcf9c', fruit:'#ff7b9c'}},
+    o:{}},
+  {name:'冰淇淋海灘', title:'海灘冰品屋',
+    theme:{bg:['#fdf0cf','#f3d7a0'], grass:['rgba(200,150,80,.35)','rgba(255,255,255,.6)'], flowers:['#ffffff','#ffc2d6','#9fd8f0','#ffe08a'], deco:'🐚',
+      street:{base:'#e7c9a0', a:'#f0d6b0', b:'#e2c095', edge:'#c9a072', sh:'rgba(150,100,60,.25)'}, tree:{leaf:'#5fbf86', fruit:'#8b5a2b', palm:true}},
+    o:{
+      oven1:{name:'甜筒機',icon:'🍦',out:'icecream',style:'machine',color:'#bfe6f5'},
+      counter1:{name:'甜筒攤',icon:'🍦',sell:'icecream',color:'#cdeefa'},
+      oven2:{name:'第二台甜筒機',icon:'🍦',out:'icecream',style:'machine',color:'#bfe6f5'},
+      berry:{name:'芒果園',icon:'🥭',out:'mango',fruit:'#ffb02e'},
+      cakeM:{name:'刨冰機',icon:'🍧',inp:'mango',out:'shaved',color:'#ffd59e'},
+      counter2:{name:'芒果冰攤',icon:'🍧',sell:'shaved',color:'#ffe6b8'},
+      bag:{name:'大冰桶',icon:'🧊'}, seats:{name:'海灘陽傘',icon:'⛱️'}, shoes:{name:'夾腳拖',icon:'🩴'},
+      milk:{name:'椰子樹',icon:'🥥',out:'coconut',style:'garden',fruit:'#8b5a2b'},
+      shakeM:{name:'特調機',icon:'🍹',inp:'coconut',out:'punch',color:'#ffc2d6'},
+      counter3:{name:'飲料小屋',icon:'🍹',sell:'punch',color:'#ffd9e6'},
+      donut:{name:'鬆餅機',icon:'🧇',out:'waffle',color:'#f6d08e'},
+      counter4:{name:'鬆餅攤',icon:'🧇',sell:'waffle',color:'#fbe2b6'},
+      castle:{name:'海景冰宮',icon:'🏖️'}}},
+  {name:'巧克力森林', title:'森林可可屋',
+    theme:{bg:['#d3e6c8','#a9c99b'], grass:['rgba(50,105,60,.4)','rgba(255,255,255,.35)'], flowers:['#ff9fb8','#ffd76a','#ffffff','#e07a5f'], deco:'🍄',
+      street:{base:'#cfa98a', a:'#dbb899', b:'#c79f7f', edge:'#a57a5a', sh:'rgba(100,60,40,.3)'}, tree:{leaf:'#5aa968', fruit:'#ffd76a'}},
+    o:{
+      oven1:{name:'巧克力工坊',icon:'🍫',out:'choco',color:'#c98b6b'},
+      counter1:{name:'巧克力櫃',icon:'🍫',sell:'choco',color:'#ecd0bd'},
+      oven2:{name:'第二間工坊',icon:'🍫',out:'choco',color:'#c98b6b'},
+      berry:{name:'藍莓叢',icon:'🫐',out:'blueberry',fruit:'#4f5fd6'},
+      cakeM:{name:'杯子蛋糕機',icon:'🧁',inp:'blueberry',out:'cupcake',color:'#c9c3f2'},
+      counter2:{name:'杯子蛋糕櫃',icon:'🧁',sell:'cupcake',color:'#ddd8fa'},
+      bag:{name:'大竹籃',icon:'🧺'}, seats:{name:'樹屋座位',icon:'🍄'}, shoes:{name:'林間滑板',icon:'🛹'},
+      milk:{name:'蜂巢',icon:'🍯',out:'honey',style:'garden',fruit:'#f2b632'},
+      shakeM:{name:'鬆餅塔機',icon:'🥞',inp:'honey',out:'pancake',color:'#f6d08e'},
+      counter3:{name:'鬆餅屋',icon:'🥞',sell:'pancake',color:'#fbe2b6'},
+      donut:{name:'棒棒糖機',icon:'🍭',out:'candy',color:'#ffc2d6'},
+      counter4:{name:'糖果櫃',icon:'🍭',sell:'candy',color:'#ffd9e6'},
+      castle:{name:'可可城堡',icon:'🏰'}}},
+];
+const PORTAL = {x: 1050, y: 400};
+// dine-in tables around the seating sign: [dx, dy of the table top, umbrella color]
+const TABLES = [[-110, -110, '#7cc6a4'], [10, -120, '#ff9fb8'], [-15, 90, '#b9a3ec'], [100, -30, '#ffd76a']];
+const tablePos = i => [DEF.seats.x + TABLES[i][0], DEF.seats.y + TABLES[i][1]];
+let mapIdx = 0, round = 0, DEFS = [], DEF = {}, LEVELABLE = [];
+const stage = () => mapIdx + 3 * round;          // how many shops you have already finished
+const M = () => MAPS[mapIdx];
+const nextMapName = () => MAPS[(mapIdx + 1) % MAPS.length].name;
+function buildDefs() {
+  const k = Math.pow(1.8, stage());               // bigger numbers in every new shop
+  DEFS = TEMPLATE.map(t => {
+    const d = {...t, ...(M().o[t.id] || {})};
+    if (d.cost) d.cost = Math.round(d.cost * k);
+    if (d.price) d.price = Math.round(d.price * k);
+    d.upBase = Math.round((t.cost ? t.cost * .9 : 16) * k);
+    return d;
+  });
+  DEF = Object.fromEntries(DEFS.map(d => [d.id, d]));
+  for (const d of DEFS) if (d.kind === 'helper') d.name = NAMES[DEF[d.from].out] + '小幫手';
+  LEVELABLE = DEFS.filter(d => d.kind === 'producer' || d.kind === 'counter');
+}
+buildDefs();
 const upPos = d => d.kind === 'counter' ? [d.x - 82, d.y + 82] : [d.x - 84, d.y + 66];
-const upCost = d => Math.round(Math.max(14, (d.cost || 18) * .9) * Math.pow(1.75, lvl(d.id)));
+const upCost = d => Math.round(Math.max(14, d.upBase) * Math.pow(1.75, lvl(d.id)));
 
 // ---------- state ----------
-let money = 0, built = new Set(), paid = {}, levels = {}, winShown = false;
+let money = 0, built = new Set(), paid = {}, levels = {}, winShown = false, portalT = 0;
 const st = {};
 let player, customers = [], helpers = [], parts = [], texts = [];
 let time = 0, actCd = 0, spawnT = 1, padTime = 0, padAcc = 0, padId = null, saveT = 0, upTime = 0, upId = null, lastMoney = 0;
@@ -122,7 +191,8 @@ const lvl = id => levels[id] || 0;
 const has = id => built.has(id);
 const cap = () => 6 + (has('bag') ? 6 : 0);
 const speed = () => 230 * (has('shoes') ? 1.4 : 1);
-const pTime = d => d.time * Math.pow(.8, lvl(d.id));
+// popularity from finished shops makes every machine faster (never below 35% of the base time)
+const pTime = d => d.time * Math.pow(.8, lvl(d.id)) * Math.max(.35, Math.pow(.85, stage()));
 const pMax = d => d.max + 2 * lvl(d.id);
 const price = d => d.price + Math.ceil(d.price * .4 * lvl(d.id));
 const revealed = d => !d.start && !has(d.id) && (d.req || []).every(has);
@@ -132,11 +202,15 @@ const useful = type => takers(type).some(d => has(d.id));
 
 function resetRuntime() {
   for (const d of DEFS) st[d.id] = {out: d.kind === 'producer' && !d.inp ? 2 : 0, inBuf: 0, timer: 0, stock: 0, coins: 0, queue: [], builtAt: -10, lvAt: -10};
+  st.seats.tables = TABLES.map(() => ({busy: null, dirty: false, tip: 0, clean: 0}));
   player = {x: 820, y: 980, stack: [], face: 1, bob: 0, moving: false};
   customers = []; helpers = []; parts = []; texts = [];
 }
-function serialize() { return {money, built: [...built], paid, levels, winShown}; }
+function serialize() { return {money, built: [...built], paid, levels, winShown, map: mapIdx, round}; }
 function load(data) {
+  mapIdx = data ? Math.max(0, Math.min(MAPS.length - 1, data.map | 0)) : 0;
+  round = data ? Math.max(0, data.round | 0) : 0;
+  buildDefs();
   resetRuntime();
   money = 0; built = new Set(); paid = {}; levels = {}; winShown = false;
   for (const d of DEFS) if (d.start) built.add(d.id);
@@ -164,7 +238,21 @@ function build(id) {
   texts.push({x: d.x, y: d.y - 80, s: d.name + ' 開張！', t: 0, big: true});
   if (d.kind === 'helper') spawnHelper(d);
   if (d.kind === 'producer' && !d.inp) st[id].out = 3;
-  if (d.effect === 'win' && !winShown) { winShown = true; setTimeout(() => { document.getElementById('win').hidden = false; }, 900); for (let i = 0; i < 5; i++) setTimeout(() => burst(d.x + (Math.random() - .5) * 300, d.y + (Math.random() - .5) * 200, 34), i * 250); }
+  if (d.effect === 'win' && !winShown) { winShown = true; setTimeout(showWin, 900); for (let i = 0; i < 5; i++) setTimeout(() => burst(d.x + (Math.random() - .5) * 300, d.y + (Math.random() - .5) * 200, 34), i * 250); }
+  save();
+}
+function showWin() {
+  document.getElementById('winTitle').textContent = `${DEF.castle.name}完工！`;
+  document.getElementById('winText').textContent = `「${M().name}」全部開張了。搬到下一間店「${nextMapName()}」會有新的甜點和新的地圖，店面從頭開始，但人氣會提升：所有機器更快、售價更高。也可以留下來繼續升級，之後走到城堡右邊的路牌再出發。`;
+  document.getElementById('winNext').textContent = `前往${nextMapName()}`;
+  document.getElementById('win').hidden = false;
+}
+function nextMap() {
+  let m = mapIdx + 1, r = round;
+  if (m >= MAPS.length) { m = 0; r++; }
+  load({money: 0, built: [], paid: {}, levels: {}, winShown: false, map: m, round: r});
+  texts.push({x: player.x, y: player.y - 110, s: `歡迎來到${M().name}！`, t: 0, big: true});
+  burst(player.x, player.y - 40, 40);
   save();
 }
 function levelUp(d) {
@@ -217,7 +305,8 @@ $reset.addEventListener('click', () => {
   resetArmed = performance.now() + 3000; $reset.textContent = '再按一次確定'; $reset.classList.add('warn');
   setTimeout(() => { if (resetArmed && resetArmed <= performance.now()) { $reset.textContent = '重新開始'; $reset.classList.remove('warn'); } }, 3100);
 });
-document.getElementById('winClose').addEventListener('click', () => { document.getElementById('win').hidden = true; save(); });
+document.getElementById('winClose').addEventListener('click', () => { document.getElementById('win').hidden = true; portalT = -2; save(); });
+document.getElementById('winNext').addEventListener('click', () => { document.getElementById('win').hidden = true; nextMap(); });
 
 // ---------- helpers ----------
 const dist = (a, b, x, y) => Math.hypot(a - x, b - y);
@@ -291,6 +380,25 @@ function update(dt) {
     }
   }
 
+  // cleaning dirty tables: stand by one for half a second, collect its tip
+  if (has('seats')) st.seats.tables.forEach((T, i) => {
+    const [tx, ty] = tablePos(i);
+    if (T.dirty && dist(player.x, player.y, tx, ty + 10) < 58) {
+      T.clean += dt;
+      if (T.clean > .5) {
+        T.dirty = false; T.clean = 0;
+        if (T.tip > 0) { for (let k = 0; k < 4; k++) parts.push({kind: 'coin', x: tx, y: ty + 10, t: -k * .05, dur: .35, follow: player}); money += T.tip; }
+        texts.push({x: tx, y: ty - 40, s: T.tip > 0 ? `清潔完成 小費+${T.tip}` : '清潔完成', t: 0, gold: true}); T.tip = 0;
+        burst(tx, ty, 8);
+      }
+    } else T.clean = 0;
+  });
+
+  // signpost to the next shop, once this shop's castle stands
+  if (has('castle') && dist(player.x, player.y, PORTAL.x, PORTAL.y) < 42 && document.getElementById('win').hidden) {
+    portalT += dt; if (portalT > .6) { portalT = -2; showWin(); }
+  } else if (portalT > 0) portalT = 0; else portalT = Math.min(0, portalT + dt);
+
   // level-up rings: only when fully affordable, after standing a moment
   let onUp = null;
   for (const d of LEVELABLE) { if (!has(d.id) || lvl(d.id) >= MAX_LV) continue; const [ux, uy] = upPos(d); if (dist(player.x, player.y, ux, uy) < 30) { onUp = d; break; } }
@@ -301,7 +409,8 @@ function update(dt) {
   const counters = DEFS.filter(d => d.kind === 'counter' && has(d.id));
   spawnT -= dt;
   if (spawnT <= 0) {
-    const rate = 1 + (has('seats') ? .8 : 0) + (has('castle') ? .6 : 0) + counters.length * .25;
+    const rate = 1 + (has('seats') ? .8 : 0) + (has('castle') ? .6 : 0) + counters.length * .25 + stage() * .15
+      - (has('seats') ? st.seats.tables.filter(t => t.dirty).length * .25 : 0);  // a messy shop drives customers away
     spawnT = 1.0 / rate * (.6 + Math.random() * .8);
     const open = counters.filter(d => st[d.id].queue.length < 6);
     if (open.length) {
@@ -320,7 +429,15 @@ function update(dt) {
       if (arrived) c.face = -1;
       if (i === 0 && arrived && s.stock > 0) {
         c.wait += dt;
-        if (c.wait > .2) { const n = Math.min(c.want, s.stock), pay = n * price(d); s.stock -= n; s.coins += pay; c.state = 'out'; c.got = ITEMS[d.sell]; s.queue.shift(); texts.push({x: d.x, y: d.y + 55, s: '+' + pay, t: 0, gold: true}); }
+        if (c.wait > .2) { const n = Math.min(c.want, s.stock), pay = n * price(d); s.stock -= n; s.coins += pay; c.state = 'out'; c.got = ITEMS[d.sell]; c.pay = pay; s.queue.shift();
+          // dine-in: with seating open, most customers take a free clean table
+          if (has('seats') && Math.random() < .7) { const free = st.seats.tables.findIndex(t => !t.busy && !t.dirty); if (free >= 0) { st.seats.tables[free].busy = c; c.state = 'sit'; c.table = free; c.sitT = 0; } } texts.push({x: d.x, y: d.y + 55, s: '+' + pay, t: 0, gold: true}); }
+      }
+    } else if (c.state === 'sit') {
+      const [tx, ty] = tablePos(c.table), T = st.seats.tables[c.table];
+      if (moveTo(c, tx + 30, ty + 16, 140, dt)) {
+        c.face = -1; c.moving = false; c.sitT += dt;
+        if (c.sitT > 3.5) { T.busy = null; T.dirty = true; T.tip += Math.max(1, Math.round(c.pay * .6)); c.state = 'out'; c.got = null; }
       }
     } else moveTo(c, 1780, c.y + (c.y < 1000 ? -40 : 40), 150, dt);
   }
@@ -369,6 +486,10 @@ function hint() {
   const left = d => d.cost - (paid[d.id] || 0) - money;
   const affordable = pads.filter(d => left(d) <= 0).sort((a, b) => (b === fix) - (a === fix) || a.cost - b.cost)[0];
   if (affordable) return {t: `錢夠了！站上虛線格子解鎖「${affordable.name}」`, x: affordable.x, y: affordable.y};
+  if (has('seats')) {
+    const di = st.seats.tables.findIndex(t => t.dirty);
+    if (di >= 0 && st.seats.tables.filter(t => t.dirty).length >= 2) { const [tx, ty] = tablePos(di); return {t: '桌子髒了，客人會變少！走過去清潔，還能收小費', x: tx, y: ty}; }
+  }
   const rich = DEFS.filter(d => d.kind === 'counter' && has(d.id) && st[d.id].coins >= 3).sort((a, b) => st[b.id].coins - st[a.id].coins)[0];
   if (rich) return {t: '櫃台旁有錢可以收，走過去撿起來', x: rich.x, y: rich.y + 78};
   if (player.stack.length) {
@@ -381,6 +502,7 @@ function hint() {
   const up = LEVELABLE.filter(d => has(d.id) && lvl(d.id) < MAX_LV && money >= upCost(d)).sort((a, b) => upCost(a) - upCost(b))[0];
   if (up && (!nextPad || !pads.length || upCost(up) < (nextPad.cost - (paid[nextPad.id] || 0)) * .5 || !nextPad)) { const [ux, uy] = upPos(up); return {t: `可以升級「${up.name}」了，站上金色圓圈`, x: ux, y: uy}; }
   const src = DEFS.filter(d => d.kind === 'producer' && has(d.id) && st[d.id].out > 0 && useful(d.out)).sort((a, b) => dist(player.x, player.y, a.x, a.y) - dist(player.x, player.y, b.x, b.y))[0];
+  if (has('castle') && !up) return {t: `${M().name}完成！走到城堡右邊的路牌，搬去「${nextMapName()}」`, x: PORTAL.x, y: PORTAL.y};
   if (src) return {t: goal ? `${goal}。先去「${src.name}」拿${NAMES[src.out]}賣錢` : `走到「${src.name}」拿${NAMES[src.out]}`, x: src.x, y: src.y};
   if (nextPad) return {t: goal || `存錢解鎖「${nextPad.name}」：還差 ${left(nextPad)} 元`, x: nextPad.x, y: nextPad.y};
   return {t: '', x: null};
@@ -411,7 +533,7 @@ function nameTag(s, y, lv) {
 // deterministic decoration
 let seed = 11; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
 const tufts = []; for (let i = 0; i < 520; i++) tufts.push([rnd() * 2300 - 250, rnd() * 2000 - 150, rnd()]);
-const flowers = []; for (let i = 0; i < 140; i++) flowers.push([rnd() * 2300 - 250, rnd() * 2000 - 150, ['#ff9fb8','#fff','#ffd76a','#b9a3ec'][Math.floor(rnd() * 4)]]);
+const flowers = []; for (let i = 0; i < 140; i++) flowers.push([rnd() * 2300 - 250, rnd() * 2000 - 150, Math.floor(rnd() * 4)]);
 const stones = []; for (let y = STREET[1]; y < STREET[1] + STREET[3]; y += 34) for (let x = STREET[0] + 10 + ((y / 34) % 2) * 22; x < STREET[0] + STREET[2]; x += 44) stones.push([x + rnd() * 6, y + rnd() * 6, 16 + rnd() * 4, rnd()]);
 const sparkles = []; for (let i = 0; i < 26; i++) sparkles.push({x: Math.random(), y: Math.random(), s: .4 + Math.random() * .8, p: Math.random() * 6});
 const AREAS = [{a: BASE_AREA, id: null}, ...DEFS.filter(d => d.area).map(d => ({a: d.area, id: d.id}))];
@@ -419,15 +541,21 @@ const AREAS = [{a: BASE_AREA, id: null}, ...DEFS.filter(d => d.area).map(d => ({
 function drawGround() {
   // lawn
   for (const [x, y, r] of tufts) {
-    ctx.strokeStyle = r < .5 ? 'rgba(90,160,110,.35)' : 'rgba(255,255,255,.45)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.strokeStyle = M().theme.grass[r < .5 ? 0 : 1]; ctx.lineWidth = 2; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.quadraticCurveTo(x - 3, y - 6, x - 6, y - 9); ctx.moveTo(x, y); ctx.lineTo(x, y - 10); ctx.moveTo(x + 4, y); ctx.quadraticCurveTo(x + 3, y - 6, x + 6, y - 9); ctx.stroke();
   }
-  for (const [x, y, c] of flowers) { for (let i = 0; i < 5; i++) ell(x + Math.cos(i * 1.257) * 4, y + Math.sin(i * 1.257) * 4, 3.2, 3.2, c); ell(x, y, 2.4, 2.4, '#f2b632'); }
+  const T = M().theme;
+  flowers.forEach(([x, y, ci], n) => {
+    if (T.deco && n % 3 === 0) { emoji(T.deco, x, y, 15); return; }
+    const c = T.flowers[ci];
+    for (let i = 0; i < 5; i++) ell(x + Math.cos(i * 1.257) * 4, y + Math.sin(i * 1.257) * 4, 3.2, 3.2, c); ell(x, y, 2.4, 2.4, '#f2b632');
+  });
   // street
   const [sx, sy, sw, sh] = STREET;
-  ctx.fillStyle = '#e9dccb'; ctx.fillRect(sx, sy, sw, sh);
-  for (const [x, y, r, k] of stones) { ell(x, y + 2, r, r * .55, 'rgba(150,115,90,.25)'); ell(x, y, r, r * .55, k < .5 ? '#f4eadc' : '#efe1cf'); }
-  ctx.fillStyle = '#d7c3ad'; ctx.fillRect(sx, sy, 10, sh);
+  const S = T.street;
+  ctx.fillStyle = S.base; ctx.fillRect(sx, sy, sw, sh);
+  for (const [x, y, r, k] of stones) { ell(x, y + 2, r, r * .55, S.sh); ell(x, y, r, r * .55, k < .5 ? S.a : S.b); }
+  ctx.fillStyle = S.edge; ctx.fillRect(sx, sy, 10, sh);
   // lamps & trees along the far edge
   for (let y = sy + 80; y < sy + sh; y += 260) drawLamp(sx + 40, y);
   for (let y = sy + 200; y < sy + sh; y += 260) drawTree(sx + sw - 30, y);
@@ -444,10 +572,20 @@ function drawLamp(x, y) {
 function drawTree(x, y) {
   ctx.save(); ctx.translate(x, y);
   shadow(30, 2);
-  rr(-6, -30, 12, 32, 4); inked('#a7745a', 2.5);
-  ctx.beginPath(); ctx.arc(-14, -44, 20, 0, 6.283); ctx.arc(14, -44, 20, 0, 6.283); ctx.arc(0, -62, 22, 0, 6.283); inked('#8fcf9c', 3);
-  ell(-6, -66, 7, 5, 'rgba(255,255,255,.45)');
-  for (const [a, b] of [[-14, -46], [10, -40], [2, -60]]) { circ(a, b, 4); ctx.fillStyle = '#ff7b9c'; ctx.fill(); }
+  const tr = M().theme.tree;
+  if (tr.palm) {
+    ctx.beginPath(); ctx.moveTo(-5, 2); ctx.quadraticCurveTo(-2, -40, 8, -78); ctx.lineTo(16, -76); ctx.quadraticCurveTo(8, -40, 6, 2); ctx.closePath(); inked('#c08a5e', 2.5);
+    for (let i = 0; i < 6; i++) {
+      const a = -2.9 + i * .55, ex = 12 + Math.cos(a) * 44, ey = -78 + Math.sin(a) * 26 + 14;
+      ctx.beginPath(); ctx.moveTo(12, -78); ctx.quadraticCurveTo(12 + Math.cos(a) * 26, -96 + Math.sin(a) * 10, ex, ey); ctx.quadraticCurveTo(12 + Math.cos(a) * 20, -80 + Math.sin(a) * 14, 12, -78); inked(tr.leaf, 2);
+    }
+    for (const [a, b] of [[6, -74], [16, -72]]) { circ(a, b, 6); inked(tr.fruit, 2); }
+  } else {
+    rr(-6, -30, 12, 32, 4); inked('#a7745a', 2.5);
+    ctx.beginPath(); ctx.arc(-14, -44, 20, 0, 6.283); ctx.arc(14, -44, 20, 0, 6.283); ctx.arc(0, -62, 22, 0, 6.283); inked(tr.leaf, 3);
+    ell(-6, -66, 7, 5, 'rgba(255,255,255,.45)');
+    for (const [a, b] of [[-14, -46], [10, -40], [2, -60]]) { circ(a, b, 4); ctx.fillStyle = tr.fruit; ctx.fill(); }
+  }
   ctx.restore();
 }
 function drawClouds(a, t) {
@@ -510,7 +648,7 @@ function drawProducer(d) {
     for (let i = 0; i < 6; i++) {
       const bx = -30 + (i % 3) * 30, by = -20 + Math.floor(i / 3) * 26, sway = Math.sin(time * 2 + i) * 1.5;
       ctx.beginPath(); ctx.arc(bx + sway, by, 11, 0, 6.283); inked('#7cc98a', 2);
-      if (i < Math.min(6, s.out)) { circ(bx + 3 + sway, by + 3, 4.5); ctx.fillStyle = '#ef4b6c'; ctx.fill(); }
+      if (i < Math.min(6, s.out)) { circ(bx + 3 + sway, by + 3, 4.5); ctx.fillStyle = d.fruit || '#ef4b6c'; ctx.fill(); }
     }
   } else if (d.style === 'tank') {
     rr(-40, -62, 80, 96, 22); inked(grad(-62, 34, '#f4fbff', d.color));
@@ -523,7 +661,7 @@ function drawProducer(d) {
     rr(-48, -20, 96, 56, 18); inked(grad(-20, 36, '#9aa7b8', '#6f7b8f'));
     ell(0, -20, 48, 16, INK); ell(0, -20, 43, 12, `rgb(${235 + glow * 20},${180 + glow * 30},90)`);
     for (let i = 0; i < 3; i++) { const t = (time * 1.6 + i * .33) % 1; ell(-20 + i * 20, -20 - t * 4, 4 * (1 - t) + 1, 3 * (1 - t) + 1, 'rgba(255,255,255,.7)'); }
-    emoji('🍩', -14, -22, 14); emoji('🍩', 14, -20, 14);
+    emoji(d.icon, -14, -22, 14); emoji(d.icon, 14, -20, 14);
   } else { // machine
     rr(-44, -60, 88, 94, 18); inked(grad(-60, 34, shade(d.color, .35), shade(d.color, -.1)));
     rr(-32, -48, 64, 34, 10); inked('#fff8f1', 2.5);
@@ -571,14 +709,22 @@ function drawUpgrade(d) {
   const k = pop(d.id);
   ctx.save(); ctx.translate(d.x, d.y); ctx.scale(k, k);
   if (d.effect === 'rate') {
-    for (const [tx, ty, c] of [[-110, -120, '#7cc6a4'], [10, -130, '#ff9fb8'], [-130, 40, '#b9a3ec'], [-10, 60, '#ffd76a']]) {
+    TABLES.forEach(([tx, cy, c], n) => {
+      const ty = cy - 10, T = st.seats.tables[n];
       ell(tx, ty + 24, 34, 10, 'rgba(75,37,54,.15)');
-      circ(tx, ty + 10, 22); inked('#fff8f1', 2.5);
-      emoji('☕', tx, ty + 8, 16);
+      circ(tx, ty + 10, 22); inked(T.dirty ? '#efe3d6' : '#fff8f1', 2.5);
+      if (T.dirty) {
+        emoji('🍽️', tx - 4, ty + 8, 16);
+        for (let i = 0; i < 5; i++) ell(tx - 12 + i * 6, ty + 18 - (i % 2) * 6, 2, 2, '#b98a5e');
+        if (T.tip > 0) { ell(tx + 13, ty + 13, 6, 3.5, '#b07d10'); ell(tx + 13, ty + 11, 6, 3.5, '#ffd24d'); }
+        const bob = Math.sin(time * 5 + n) * 3;
+        rr(tx - 34, ty - 76 + bob, 68, 20, 10); inked('#e2557a', 2); label('要清潔', tx, ty - 65.5 + bob, 11, '#fff', 700);
+        if (T.clean > 0) { ctx.beginPath(); ctx.arc(tx, ty + 10, 27, -1.57, -1.57 + 6.283 * Math.min(1, T.clean / .5)); ctx.lineWidth = 5; ctx.strokeStyle = '#7cd38a'; ctx.stroke(); }
+      }
       rr(tx - 2, ty - 34, 4, 44, 2); ctx.fillStyle = INK; ctx.fill();
       for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.moveTo(tx, ty - 34); ctx.arc(tx, ty - 34, 32, 3.1416 + i * .5236, 3.1416 + (i + 1) * .5236); ctx.closePath(); ctx.fillStyle = i % 2 ? '#fff' : c; ctx.fill(); }
       ctx.beginPath(); ctx.arc(tx, ty - 34, 32, 3.1416, 0); ctx.closePath(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
-    }
+    });
   } else if (d.effect === 'win') {
     shadow(160, 74);
     rr(-125, -40, 250, 112, 18); inked(grad(-40, 72, '#ffe3ec', '#f7bccd'));
@@ -611,6 +757,20 @@ function drawPad(d) {
   label(d.name, 0, 12, 13, INK, 700);
   rr(-36, 24, 72, 21, 10.5); inked(INK, 0);
   ell(-22, 34.5, 6, 6, '#ffd24d'); label(String(d.cost - p), 6, 35, 13, '#ffd76a', 700);
+  ctx.restore();
+}
+function drawPortal() {
+  const {x, y} = PORTAL, on = portalT > 0;
+  ctx.save(); ctx.translate(x, y);
+  const g = ctx.createRadialGradient(0, 0, 10, 0, 0, 70); g.addColorStop(0, 'rgba(185,163,236,.7)'); g.addColorStop(1, 'rgba(185,163,236,0)');
+  ctx.fillStyle = g; circ(0, 0, 70 + Math.sin(time * 4) * 6); ctx.fill();
+  ell(0, 0, 40, 20, on ? 'rgba(226,85,122,.5)' : 'rgba(255,255,255,.7)');
+  ctx.beginPath(); ctx.ellipse(0, 0, 40, 20, 0, 0, 6.283); ctx.setLineDash([8, 6]); ctx.lineDashOffset = -time * 20; ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(); ctx.setLineDash([]);
+  rr(-3, -70, 6, 70, 3); ctx.fillStyle = '#a7745a'; ctx.fill();
+  ctx.font = `700 13px ${TXT}`; const s = `→ ${nextMapName()}`, w = ctx.measureText(s).width + 22;
+  ctx.beginPath(); ctx.moveTo(-w / 2, -92); ctx.lineTo(w / 2, -92); ctx.lineTo(w / 2 + 12, -79); ctx.lineTo(w / 2, -66); ctx.lineTo(-w / 2, -66); ctx.closePath(); inked('#fff8f1', 2.5);
+  label(s, 0, -78.5, 13, INK, 700);
+  if (on) { ctx.beginPath(); ctx.ellipse(0, 0, 40, 20, 0, -1.57, -1.57 + 6.283 * Math.min(1, portalT / .6)); ctx.lineWidth = 5; ctx.strokeStyle = '#e2557a'; ctx.stroke(); }
   ctx.restore();
 }
 function drawUpRing(d) {
@@ -667,7 +827,7 @@ function drawPerson(o, body, opts = {}) {
 // ---------- frame ----------
 function draw() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#d6efe2'); bg.addColorStop(1, '#bfe2cf');
+  const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, M().theme.bg[0]); bg.addColorStop(1, M().theme.bg[1]);
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   cam.x += (player.x - cam.x) * .12; cam.y += (player.y - 40 - cam.y) * .12;
   const ZZ = Z * zoom;
@@ -678,7 +838,7 @@ function draw() {
   for (const A of builtAreas) drawFloorShadow(A.a);
   for (const A of builtAreas) drawFloor(A.a, A.i);
   for (const A of AREAS) if (A.id && !has(A.id) && revealed(DEF[A.id])) drawPreviewArea(A.a);
-  label('糖霜甜點屋', 800, 786, 28, '#e2557a', 700, '#fff');
+  if (has('castle')) drawPortal();
 
   for (const d of DEFS) if (revealed(d)) drawPad(d);
   for (const d of LEVELABLE) if (has(d.id)) drawUpRing(d);
@@ -708,13 +868,15 @@ function draw() {
   for (const c of customers) list.push([c.y, () => {
     drawPerson(c, c.shirt, {hair: c.hair, long: c.long});
     if (c.state === 'q') { ctx.save(); ctx.translate(c.x, c.y - 80); const bw = c.want > 1 ? 48 : 32; rr(-bw / 2, -14, bw, 28, 12); inked('#fff', 2); ctx.beginPath(); ctx.moveTo(-4, 13); ctx.lineTo(0, 20); ctx.lineTo(4, 13); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); emoji(ITEMS[DEF[c.counter].sell], c.x - (c.want > 1 ? 8 : 0), c.y - 80, 16); if (c.want > 1) label('×' + c.want, c.x + 13, c.y - 79, 12, INK, 700); }
-    else { emoji(c.got, c.x + 18, c.y - 26, 18); emoji('💗', c.x, c.y - 78 - Math.sin(time * 5) * 3, 14); }
+    else if (c.state === 'sit') { const [tx, ty] = tablePos(c.table); if (dist(c.x, c.y, tx + 30, ty + 16) < 8) { emoji(c.got, tx - 4, ty, 16); emoji('😋', c.x, c.y - 78 + Math.sin(time * 6) * 2, 14); } else emoji(c.got, c.x + 18, c.y - 26, 18); }
+    else { if (c.got) emoji(c.got, c.x + 18, c.y - 26, 18); emoji('💗', c.x, c.y - 78 - Math.sin(time * 5) * 3, 14); }
   }]);
   for (const hh of helpers) list.push([hh.y, () => drawPerson(hh, '#6fbf9c', {chef: true, small: true, stack: hh.stack})]);
   list.push([player.y, () => drawPerson(player, '#e2557a', {chef: true, stack: player.stack})]);
   for (let y = STREET[1] + 200; y < STREET[1] + STREET[3]; y += 260) { const yy = y; list.push([yy, () => {}]); }
   list.sort((a, b) => a[0] - b[0]);
   for (const [, f] of list) f();
+  label(M().title, 800, 800, 28, '#e2557a', 700, '#fff');
 
   for (const p of parts) {
     if (p.t < 0) continue;
@@ -750,6 +912,7 @@ function draw() {
   $money.textContent = money;
   $tray.textContent = player.stack.length + '/' + cap();
   const pc = Math.round(completion() * 100); $prog.style.width = pc + '%'; $progN.textContent = pc + '%';
+  const mn = M().name + (stage() ? ` ⭐${stage()}` : ''); if ($mapName.textContent !== mn) $mapName.textContent = mn;
   if ($hint.textContent !== h.t) $hint.textContent = h.t;
 }
 
