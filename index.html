@@ -97,11 +97,11 @@ const DEFS = [
   {id:'shoes',kind:'upgrade',name:'溜冰鞋',icon:'🛼',x:300,y:1150,effect:'speed',cost:150,req:['helper1']},
   {id:'milk',kind:'producer',style:'tank',name:'牛奶站',icon:'🥛',x:420,y:1330,out:'milk',time:1.0,max:10,color:'#bcd9f3',cost:160,req:['seats'],area:[250,1200,750,300]},
   {id:'shakeM',kind:'producer',style:'machine',name:'奶昔機',icon:'🥤',x:660,y:1330,inp:'milk',out:'shake',time:1.8,max:8,color:'#cbb8ee',cost:200,req:['milk']},
-  {id:'counter3',kind:'counter',name:'飲料吧',icon:'🥤',x:930,y:1330,sell:'shake',price:11,color:'#dccff5',cost:240,req:['shakeM']},
+  {id:'counter3',kind:'counter',name:'飲料吧',icon:'🥤',x:930,y:1330,sell:'shake',price:11,color:'#dccff5',cost:160,req:['shakeM']},
   {id:'helper2',kind:'helper',name:'草莓小幫手',icon:'🧑‍🍳',x:300,y:990,from:'berry',to:'cakeM',cost:220,req:['helper1','shoes']},
   {id:'helper3',kind:'helper',name:'蛋糕小幫手',icon:'🧑‍🍳',x:650,y:590,from:'cakeM',to:'counter2',cost:280,req:['helper2','seats']},
   {id:'donut',kind:'producer',style:'fryer',name:'甜甜圈炸鍋',icon:'🍩',x:420,y:640,out:'donut',time:1.8,max:8,color:'#f6d08e',cost:300,req:['counter3'],area:[250,500,350,300]},
-  {id:'counter4',kind:'counter',name:'甜甜圈櫃',icon:'🍩',x:930,y:620,sell:'donut',price:14,color:'#fbe2b6',cost:340,req:['donut']},
+  {id:'counter4',kind:'counter',name:'甜甜圈櫃',icon:'🍩',x:930,y:620,sell:'donut',price:14,color:'#fbe2b6',cost:240,req:['donut']},
   {id:'helper4',kind:'helper',name:'牛奶小幫手',icon:'🧑‍🍳',x:540,y:1440,from:'milk',to:'shakeM',cost:320,req:['counter3','helper3']},
   {id:'helper5',kind:'helper',name:'奶昔小幫手',icon:'🧑‍🍳',x:790,y:1440,from:'shakeM',to:'counter3',cost:380,req:['helper4']},
   {id:'helper6',kind:'helper',name:'甜甜圈小幫手',icon:'🧑‍🍳',x:540,y:740,from:'donut',to:'counter4',cost:420,req:['counter4']},
@@ -343,7 +343,11 @@ function update(dt) {
 // ---------- hint ----------
 function hint() {
   const pads = DEFS.filter(revealed);
-  const affordable = pads.filter(d => money >= d.cost - (paid[d.id] || 0)).sort((a, b) => a.cost - b.cost)[0];
+  // a built machine whose product has nowhere to go yet: the pad that fixes it comes first
+  const stuck = DEFS.find(d => d.kind === 'producer' && has(d.id) && !useful(d.out) && takers(d.out).some(revealed));
+  const fix = stuck ? takers(stuck.out).find(revealed) : null;
+  const left = d => d.cost - (paid[d.id] || 0) - money;
+  const affordable = pads.filter(d => left(d) <= 0).sort((a, b) => (b === fix) - (a === fix) || a.cost - b.cost)[0];
   if (affordable) return {t: `錢夠了！站上虛線格子解鎖「${affordable.name}」`, x: affordable.x, y: affordable.y};
   const rich = DEFS.filter(d => d.kind === 'counter' && has(d.id) && st[d.id].coins >= 3).sort((a, b) => st[b.id].coins - st[a.id].coins)[0];
   if (rich) return {t: '櫃台旁有錢可以收，走過去撿起來', x: rich.x, y: rich.y + 78};
@@ -352,12 +356,13 @@ function hint() {
     const to = DEFS.find(d => has(d.id) && ((d.kind === 'counter' && d.sell === type) || (d.kind === 'producer' && d.inp === type)));
     if (to) return {t: `把${NAMES[type]}送到「${to.name}」`, x: to.x, y: to.y};
   }
-  const nextPad = pads.sort((a, b) => a.cost - b.cost)[0];
+  const nextPad = fix || pads.sort((a, b) => a.cost - b.cost)[0];
+  const goal = fix ? `${stuck.name}做好的${NAMES[stuck.out]}要放到「${fix.name}」，還差 ${left(fix)} 元解鎖` : '';
   const up = LEVELABLE.filter(d => has(d.id) && lvl(d.id) < MAX_LV && money >= upCost(d)).sort((a, b) => upCost(a) - upCost(b))[0];
   if (up && (!nextPad || !pads.length || upCost(up) < (nextPad.cost - (paid[nextPad.id] || 0)) * .5 || !nextPad)) { const [ux, uy] = upPos(up); return {t: `可以升級「${up.name}」了，站上金色圓圈`, x: ux, y: uy}; }
   const src = DEFS.filter(d => d.kind === 'producer' && has(d.id) && st[d.id].out > 0 && useful(d.out)).sort((a, b) => dist(player.x, player.y, a.x, a.y) - dist(player.x, player.y, b.x, b.y))[0];
-  if (src) return {t: `走到「${src.name}」拿${NAMES[src.out]}`, x: src.x, y: src.y};
-  if (nextPad) return {t: `存錢解鎖「${nextPad.name}」：還差 ${nextPad.cost - (paid[nextPad.id] || 0) - money} 元`, x: null};
+  if (src) return {t: goal ? `${goal}。先去「${src.name}」拿${NAMES[src.out]}賣錢` : `走到「${src.name}」拿${NAMES[src.out]}`, x: src.x, y: src.y};
+  if (nextPad) return {t: goal || `存錢解鎖「${nextPad.name}」：還差 ${left(nextPad)} 元`, x: nextPad.x, y: nextPad.y};
   return {t: '', x: null};
 }
 
