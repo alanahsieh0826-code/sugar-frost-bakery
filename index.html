@@ -126,6 +126,9 @@ const pTime = d => d.time * Math.pow(.8, lvl(d.id));
 const pMax = d => d.max + 2 * lvl(d.id);
 const price = d => d.price + Math.ceil(d.price * .4 * lvl(d.id));
 const revealed = d => !d.start && !has(d.id) && (d.req || []).every(has);
+// an item is only worth carrying once something built can take it (a machine that uses it or a counter that sells it)
+const takers = type => DEFS.filter(d => (d.kind === 'producer' && d.inp === type) || (d.kind === 'counter' && d.sell === type));
+const useful = type => takers(type).some(d => has(d.id));
 
 function resetRuntime() {
   for (const d of DEFS) st[d.id] = {out: d.kind === 'producer' && !d.inp ? 2 : 0, inBuf: 0, timer: 0, stock: 0, coins: 0, queue: [], builtAt: -10, lvAt: -10};
@@ -236,7 +239,7 @@ function update(dt) {
       const s = st[d.id];
       if (d.kind === 'producer') {
         if (d.inp && s.inBuf < 12 && takeFrom(player.stack, d.inp)) { s.inBuf++; fly(player.x, player.y - 60, d.x - 72, d.y, ITEMS[d.inp]); acted = true; }
-        if (s.out > 0 && player.stack.length < cap()) { s.out--; player.stack.push(d.out); fly(d.x + 58, d.y, player.x, player.y - 60, ITEMS[d.out], player); acted = true; }
+        if (s.out > 0 && player.stack.length < cap() && useful(d.out)) { s.out--; player.stack.push(d.out); fly(d.x + 58, d.y, player.x, player.y - 60, ITEMS[d.out], player); acted = true; }
       } else if (s.stock < 24 && takeFrom(player.stack, d.sell)) { s.stock++; fly(player.x, player.y - 60, d.x, d.y - 10, ITEMS[d.sell]); acted = true; }
     }
     if (acted) actCd = .11;
@@ -352,7 +355,7 @@ function hint() {
   const nextPad = pads.sort((a, b) => a.cost - b.cost)[0];
   const up = LEVELABLE.filter(d => has(d.id) && lvl(d.id) < MAX_LV && money >= upCost(d)).sort((a, b) => upCost(a) - upCost(b))[0];
   if (up && (!nextPad || !pads.length || upCost(up) < (nextPad.cost - (paid[nextPad.id] || 0)) * .5 || !nextPad)) { const [ux, uy] = upPos(up); return {t: `可以升級「${up.name}」了，站上金色圓圈`, x: ux, y: uy}; }
-  const src = DEFS.filter(d => d.kind === 'producer' && has(d.id) && st[d.id].out > 0).sort((a, b) => dist(player.x, player.y, a.x, a.y) - dist(player.x, player.y, b.x, b.y))[0];
+  const src = DEFS.filter(d => d.kind === 'producer' && has(d.id) && st[d.id].out > 0 && useful(d.out)).sort((a, b) => dist(player.x, player.y, a.x, a.y) - dist(player.x, player.y, b.x, b.y))[0];
   if (src) return {t: `走到「${src.name}」拿${NAMES[src.out]}`, x: src.x, y: src.y};
   if (nextPad) return {t: `存錢解鎖「${nextPad.name}」：還差 ${nextPad.cost - (paid[nextPad.id] || 0) - money} 元`, x: null};
   return {t: '', x: null};
@@ -510,6 +513,12 @@ function drawProducer(d) {
   outPile(d, s);
   progress(d, s, 42);
   nameTag(d.name, 64, lvl(d.id) ? lvl(d.id) + 1 : 0);
+  if (!useful(d.out)) {
+    const need = takers(d.out)[0];
+    const s2 = `先解鎖「${need ? need.name : '下一站'}」才能用`;
+    ctx.font = `700 12px ${TXT}`; const w = ctx.measureText(s2).width + 18;
+    rr(-w / 2, -96, w, 22, 11); inked('#e2557a', 2); label(s2, 0, -84.5, 12, '#fff', 700);
+  }
   ctx.restore();
 }
 function drawCounter(d) {
