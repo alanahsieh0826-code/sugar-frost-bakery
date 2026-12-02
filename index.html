@@ -237,7 +237,7 @@ function update(dt) {
       if (d.kind === 'producer') {
         if (d.inp && s.inBuf < 12 && takeFrom(player.stack, d.inp)) { s.inBuf++; fly(player.x, player.y - 60, d.x - 72, d.y, ITEMS[d.inp]); acted = true; }
         if (s.out > 0 && player.stack.length < cap()) { s.out--; player.stack.push(d.out); fly(d.x + 58, d.y, player.x, player.y - 60, ITEMS[d.out], player); acted = true; }
-      } else if (s.stock < 16 && takeFrom(player.stack, d.sell)) { s.stock++; fly(player.x, player.y - 60, d.x, d.y - 10, ITEMS[d.sell]); acted = true; }
+      } else if (s.stock < 24 && takeFrom(player.stack, d.sell)) { s.stock++; fly(player.x, player.y - 60, d.x, d.y - 10, ITEMS[d.sell]); acted = true; }
     }
     if (acted) actCd = .11;
   }
@@ -279,13 +279,13 @@ function update(dt) {
   spawnT -= dt;
   if (spawnT <= 0) {
     const rate = 1 + (has('seats') ? .8 : 0) + (has('castle') ? .6 : 0) + counters.length * .25;
-    spawnT = 2.4 / rate * (.6 + Math.random() * .8);
-    const open = counters.filter(d => st[d.id].queue.length < 5);
+    spawnT = 1.0 / rate * (.6 + Math.random() * .8);
+    const open = counters.filter(d => st[d.id].queue.length < 6);
     if (open.length) {
       const d = open[Math.floor(Math.random() * open.length)];
       const c = {x: 1740, y: d.y + (Math.random() - .5) * 120, counter: d.id, state: 'q', wait: 0, bob: Math.random() * 6, face: -1, moving: true,
         shirt: ['#7cc6a4','#9b7be0','#f08a5d','#5aa9e6','#e88aa8','#f2b632','#6fb7a8'][Math.floor(Math.random() * 7)],
-        hair: ['#4a2c2a','#2d2d3a','#a0522d','#e8c27a','#c76b4b'][Math.floor(Math.random() * 5)], long: Math.random() < .5};
+        hair: ['#4a2c2a','#2d2d3a','#a0522d','#e8c27a','#c76b4b'][Math.floor(Math.random() * 5)], long: Math.random() < .5, want: 1 + Math.floor(Math.random() * 3)};
       customers.push(c); st[d.id].queue.push(c);
     }
   }
@@ -297,7 +297,7 @@ function update(dt) {
       if (arrived) c.face = -1;
       if (i === 0 && arrived && s.stock > 0) {
         c.wait += dt;
-        if (c.wait > .3) { s.stock--; s.coins += price(d); c.state = 'out'; c.got = ITEMS[d.sell]; s.queue.shift(); texts.push({x: d.x, y: d.y + 55, s: '+' + price(d), t: 0, gold: true}); }
+        if (c.wait > .2) { const n = Math.min(c.want, s.stock), pay = n * price(d); s.stock -= n; s.coins += pay; c.state = 'out'; c.got = ITEMS[d.sell]; s.queue.shift(); texts.push({x: d.x, y: d.y + 55, s: '+' + pay, t: 0, gold: true}); }
       }
     } else moveTo(c, 1780, c.y + (c.y < 1000 ? -40 : 40), 150, dt);
   }
@@ -317,7 +317,7 @@ function update(dt) {
       const tx = dst.kind === 'counter' ? dst.x - 62 : dst.x - 40, ty = dst.kind === 'counter' ? dst.y + 10 : dst.y + 58;
       if (moveTo(h, tx, ty, 150, dt)) {
         if (h.cd <= 0 && h.stack.length) {
-          if (dst.kind === 'counter' && ds.stock < 16) { h.stack.pop(); ds.stock++; h.cd = .18; }
+          if (dst.kind === 'counter' && ds.stock < 24) { h.stack.pop(); ds.stock++; h.cd = .18; }
           else if (dst.kind === 'producer' && ds.inBuf < 12) { h.stack.pop(); ds.inBuf++; h.cd = .18; }
         }
         if (!h.stack.length) { h.state = 'src'; h.wait = 0; }
@@ -672,7 +672,7 @@ function draw() {
   }
   for (const c of customers) list.push([c.y, () => {
     drawPerson(c, c.shirt, {hair: c.hair, long: c.long});
-    if (c.state === 'q') { ctx.save(); ctx.translate(c.x, c.y - 80); rr(-16, -14, 32, 28, 12); inked('#fff', 2); ctx.beginPath(); ctx.moveTo(-4, 13); ctx.lineTo(0, 20); ctx.lineTo(4, 13); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); emoji(ITEMS[DEF[c.counter].sell], c.x, c.y - 80, 16); }
+    if (c.state === 'q') { ctx.save(); ctx.translate(c.x, c.y - 80); const bw = c.want > 1 ? 48 : 32; rr(-bw / 2, -14, bw, 28, 12); inked('#fff', 2); ctx.beginPath(); ctx.moveTo(-4, 13); ctx.lineTo(0, 20); ctx.lineTo(4, 13); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); emoji(ITEMS[DEF[c.counter].sell], c.x - (c.want > 1 ? 8 : 0), c.y - 80, 16); if (c.want > 1) label('×' + c.want, c.x + 13, c.y - 79, 12, INK, 700); }
     else { emoji(c.got, c.x + 18, c.y - 26, 18); emoji('💗', c.x, c.y - 78 - Math.sin(time * 5) * 3, 14); }
   }]);
   for (const hh of helpers) list.push([hh.y, () => drawPerson(hh, '#6fbf9c', {chef: true, small: true, stack: hh.stack})]);
