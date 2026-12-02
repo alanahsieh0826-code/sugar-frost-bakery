@@ -114,6 +114,7 @@ const TEMPLATE = [
   {id:'helper4',kind:'helper',name:'牛奶小幫手',icon:'🧑‍🍳',x:540,y:1440,from:'milk',to:'shakeM',cost:320,req:['counter3','helper3']},
   {id:'helper5',kind:'helper',name:'奶昔小幫手',icon:'🧑‍🍳',x:790,y:1440,from:'shakeM',to:'counter3',cost:380,req:['helper4']},
   {id:'helper6',kind:'helper',name:'甜甜圈小幫手',icon:'🧑‍🍳',x:540,y:740,from:'donut',to:'counter4',cost:420,req:['counter4']},
+  {id:'cleaner',kind:'cleaner',name:'清潔小幫手',icon:'🧹',x:860,y:750,cost:140,req:['seats']},
   {id:'castle',kind:'upgrade',name:'糖霜城堡',icon:'🏰',x:800,y:380,effect:'win',cost:900,req:['counter4','helper5'],area:[600,260,400,240]},
 ];
 const MAPS = [
@@ -184,7 +185,7 @@ const upCost = d => Math.round(Math.max(14, d.upBase) * Math.pow(1.75, lvl(d.id)
 // ---------- state ----------
 let money = 0, built = new Set(), paid = {}, levels = {}, winShown = false, portalT = 0;
 const st = {};
-let player, customers = [], helpers = [], parts = [], texts = [];
+let player, customers = [], helpers = [], cleaners = [], parts = [], texts = [];
 let time = 0, actCd = 0, spawnT = 1, padTime = 0, padAcc = 0, padId = null, saveT = 0, upTime = 0, upId = null, lastMoney = 0;
 
 const lvl = id => levels[id] || 0;
@@ -204,7 +205,7 @@ function resetRuntime() {
   for (const d of DEFS) st[d.id] = {out: d.kind === 'producer' && !d.inp ? 2 : 0, inBuf: 0, timer: 0, stock: 0, coins: 0, queue: [], builtAt: -10, lvAt: -10};
   st.seats.tables = TABLES.map(() => ({busy: null, dirty: false, tip: 0, clean: 0}));
   player = {x: 820, y: 980, stack: [], face: 1, bob: 0, moving: false};
-  customers = []; helpers = []; parts = []; texts = [];
+  customers = []; helpers = []; cleaners = []; parts = []; texts = [];
 }
 function serialize() { return {money, built: [...built], paid, levels, winShown, map: mapIdx, round}; }
 function load(data) {
@@ -218,15 +219,16 @@ function load(data) {
     money = Math.max(0, data.money | 0);
     for (const id of data.built) if (DEF[id]) built.add(id);
     paid = data.paid || {};
-    levels = data.levels || {};
+    levels = {};  // station upgrades were removed; old saves start from base stats
     winShown = !!data.winShown;
   }
   lastMoney = money;
-  for (const id of built) if (DEF[id].kind === 'helper') spawnHelper(DEF[id]);
+  for (const id of built) { if (DEF[id].kind === 'helper') spawnHelper(DEF[id]); if (DEF[id].kind === 'cleaner') spawnCleaner(); }
 }
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(serialize())); } catch (e) {} }
 function readSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
 
+function spawnCleaner() { cleaners.push({x: DEF.cleaner.x, y: DEF.cleaner.y, target: null, cleanT: 0, bob: 0, face: 1, moving: false}); }
 function spawnHelper(d) {
   const s = DEF[d.from];
   helpers.push({x: s.x, y: s.y + 60, from: d.from, to: d.to, stack: [], state: 'src', cd: 0, wait: 0, bob: Math.random() * 6, face: 1, moving: false});
@@ -237,13 +239,14 @@ function build(id) {
   burst(d.x, d.y, 30);
   texts.push({x: d.x, y: d.y - 80, s: d.name + ' 開張！', t: 0, big: true});
   if (d.kind === 'helper') spawnHelper(d);
+  if (d.kind === 'cleaner') spawnCleaner();
   if (d.kind === 'producer' && !d.inp) st[id].out = 3;
   if (d.effect === 'win' && !winShown) { winShown = true; setTimeout(showWin, 900); for (let i = 0; i < 5; i++) setTimeout(() => burst(d.x + (Math.random() - .5) * 300, d.y + (Math.random() - .5) * 200, 34), i * 250); }
   save();
 }
 function showWin() {
   document.getElementById('winTitle').textContent = `${DEF.castle.name}完工！`;
-  document.getElementById('winText').textContent = `「${M().name}」全部開張了。搬到下一間店「${nextMapName()}」會有新的甜點和新的地圖，店面從頭開始，但人氣會提升：所有機器更快、售價更高。也可以留下來繼續升級，之後走到城堡右邊的路牌再出發。`;
+  document.getElementById('winText').textContent = `「${M().name}」全部開張了。搬到下一間店「${nextMapName()}」會有新的甜點和新的地圖，店面從頭開始，但人氣會提升：所有機器更快、售價更高。也可以先留下來繼續賺錢，之後走到城堡右邊的路牌再出發。`;
   document.getElementById('winNext').textContent = `前往${nextMapName()}`;
   document.getElementById('win').hidden = false;
 }
@@ -262,9 +265,7 @@ function levelUp(d) {
   save();
 }
 function completion() {
-  const total = DEFS.length + LEVELABLE.length * MAX_LV;
-  let n = built.size; for (const d of LEVELABLE) n += Math.min(MAX_LV, lvl(d.id));
-  return n / total;
+  return built.size / DEFS.length;
 }
 
 // ---------- input ----------
@@ -399,11 +400,27 @@ function update(dt) {
     portalT += dt; if (portalT > .6) { portalT = -2; showWin(); }
   } else if (portalT > 0) portalT = 0; else portalT = Math.min(0, portalT + dt);
 
-  // level-up rings: only when fully affordable, after standing a moment
-  let onUp = null;
-  for (const d of LEVELABLE) { if (!has(d.id) || lvl(d.id) >= MAX_LV) continue; const [ux, uy] = upPos(d); if (dist(player.x, player.y, ux, uy) < 30) { onUp = d; break; } }
-  if (onUp && onUp.id === upId) upTime += dt; else { upTime = 0; upId = onUp ? onUp.id : null; }
-  if (onUp && money >= upCost(onUp) && upTime > .6) { levelUp(onUp); upTime = -1.2; }
+  // cleaning helpers: walk to the nearest dirty table nobody else is on, wipe it, bank the tip
+  for (const h of cleaners) {
+    const tables = st.seats.tables;
+    if (h.target == null || !tables[h.target].dirty) {
+      h.target = null; h.cleanT = 0;
+      let best = null, bd = 1e9;
+      tables.forEach((T, i) => { if (!T.dirty || cleaners.some(o => o !== h && o.target === i)) return; const [tx, ty] = tablePos(i), dd = dist(h.x, h.y, tx, ty); if (dd < bd) { bd = dd; best = i; } });
+      h.target = best;
+    }
+    if (h.target == null) { moveTo(h, DEF.cleaner.x, DEF.cleaner.y, 140, dt); continue; }
+    const [tx, ty] = tablePos(h.target);
+    if (moveTo(h, tx - 30, ty + 18, 140, dt)) {
+      h.face = 1; h.cleanT += dt; h.bob += dt * 20;
+      if (h.cleanT > .9) {
+        const T = tables[h.target];
+        T.dirty = false; T.clean = 0;
+        if (T.tip > 0) { money += T.tip; texts.push({x: tx, y: ty - 40, s: `小費+${T.tip}`, t: 0, gold: true}); }
+        T.tip = 0; h.target = null; h.cleanT = 0;
+      }
+    }
+  }
 
   // customers
   const counters = DEFS.filter(d => d.kind === 'counter' && has(d.id));
@@ -486,7 +503,7 @@ function hint() {
   const left = d => d.cost - (paid[d.id] || 0) - money;
   const affordable = pads.filter(d => left(d) <= 0).sort((a, b) => (b === fix) - (a === fix) || a.cost - b.cost)[0];
   if (affordable) return {t: `錢夠了！站上虛線格子解鎖「${affordable.name}」`, x: affordable.x, y: affordable.y};
-  if (has('seats')) {
+  if (has('seats') && !has('cleaner')) {
     const di = st.seats.tables.findIndex(t => t.dirty);
     if (di >= 0 && st.seats.tables.filter(t => t.dirty).length >= 2) { const [tx, ty] = tablePos(di); return {t: '桌子髒了，客人會變少！走過去清潔，還能收小費', x: tx, y: ty}; }
   }
@@ -499,10 +516,8 @@ function hint() {
   }
   const nextPad = fix || pads.sort((a, b) => a.cost - b.cost)[0];
   const goal = fix ? `${stuck.name}做好的${NAMES[stuck.out]}要放到「${fix.name}」，還差 ${left(fix)} 元解鎖` : '';
-  const up = LEVELABLE.filter(d => has(d.id) && lvl(d.id) < MAX_LV && money >= upCost(d)).sort((a, b) => upCost(a) - upCost(b))[0];
-  if (up && (!nextPad || !pads.length || upCost(up) < (nextPad.cost - (paid[nextPad.id] || 0)) * .5 || !nextPad)) { const [ux, uy] = upPos(up); return {t: `可以升級「${up.name}」了，站上金色圓圈`, x: ux, y: uy}; }
   const src = DEFS.filter(d => d.kind === 'producer' && has(d.id) && st[d.id].out > 0 && useful(d.out)).sort((a, b) => dist(player.x, player.y, a.x, a.y) - dist(player.x, player.y, b.x, b.y))[0];
-  if (has('castle') && !up) return {t: `${M().name}完成！走到城堡右邊的路牌，搬去「${nextMapName()}」`, x: PORTAL.x, y: PORTAL.y};
+  if (has('castle')) return {t: `${M().name}完成！走到城堡右邊的路牌，搬去「${nextMapName()}」`, x: PORTAL.x, y: PORTAL.y};
   if (src) return {t: goal ? `${goal}。先去「${src.name}」拿${NAMES[src.out]}賣錢` : `走到「${src.name}」拿${NAMES[src.out]}`, x: src.x, y: src.y};
   if (nextPad) return {t: goal || `存錢解鎖「${nextPad.name}」：還差 ${left(nextPad)} 元`, x: nextPad.x, y: nextPad.y};
   return {t: '', x: null};
@@ -841,7 +856,6 @@ function draw() {
   if (has('castle')) drawPortal();
 
   for (const d of DEFS) if (revealed(d)) drawPad(d);
-  for (const d of LEVELABLE) if (has(d.id)) drawUpRing(d);
 
   const h = hint();
   if (h.x != null) {
@@ -871,6 +885,7 @@ function draw() {
     else if (c.state === 'sit') { const [tx, ty] = tablePos(c.table); if (dist(c.x, c.y, tx + 30, ty + 16) < 8) { emoji(c.got, tx - 4, ty, 16); emoji('😋', c.x, c.y - 78 + Math.sin(time * 6) * 2, 14); } else emoji(c.got, c.x + 18, c.y - 26, 18); }
     else { if (c.got) emoji(c.got, c.x + 18, c.y - 26, 18); emoji('💗', c.x, c.y - 78 - Math.sin(time * 5) * 3, 14); }
   }]);
+  for (const cl of cleaners) list.push([cl.y, () => { drawPerson(cl, '#8fb8e8', {small: true, hair: '#6b4a3a'}); emoji('🧹', cl.x + 16, cl.y - 22 + (cl.cleanT > 0 ? Math.sin(time * 18) * 4 : 0), 20); }]);
   for (const hh of helpers) list.push([hh.y, () => drawPerson(hh, '#6fbf9c', {chef: true, small: true, stack: hh.stack})]);
   list.push([player.y, () => drawPerson(player, '#e2557a', {chef: true, stack: player.stack})]);
   for (let y = STREET[1] + 200; y < STREET[1] + STREET[3]; y += 260) { const yy = y; list.push([yy, () => {}]); }
