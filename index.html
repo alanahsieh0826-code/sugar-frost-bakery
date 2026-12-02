@@ -57,7 +57,7 @@ button{font:inherit;cursor:pointer}
 <div class="bottom">
   <div class="chip">托盤 <b id="tray">0/6</b></div>
   <div class="chip progress">完成度 <span class="bar"><i id="prog"></i></span> <b id="progN">0%</b></div>
-  <div class="help">拖曳畫面或用方向鍵 / WASD 移動</div>
+  <div class="help">拖曳畫面或用方向鍵 / WASD 移動・雙指或滾輪縮放</div>
 </div>
 <div class="win" id="win" hidden>
   <div class="win-card">
@@ -184,11 +184,31 @@ const keys = new Set();
 addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d'].includes(k)) { keys.add(k); e.preventDefault(); } });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
-let joy = null;
-C.addEventListener('pointerdown', e => { joy = {id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY}; C.setPointerCapture(e.pointerId); });
-C.addEventListener('pointermove', e => { if (joy && e.pointerId === joy.id) { joy.x = e.clientX; joy.y = e.clientY; } });
-const endJoy = e => { if (joy && e.pointerId === joy.id) joy = null; };
-C.addEventListener('pointerup', endJoy); C.addEventListener('pointercancel', endJoy);
+// one finger = joystick; two fingers = pinch zoom; mouse wheel = zoom
+let joy = null, pinch = null, pinchLock = false;
+const ZOOM_KEY = 'sugarfrost-zoom';
+let zoom = 1; try { zoom = Math.max(.5, Math.min(2.2, +localStorage.getItem(ZOOM_KEY) || 1)); } catch (e) {}
+const setZoom = z => { zoom = Math.max(.5, Math.min(2.2, z)); try { localStorage.setItem(ZOOM_KEY, String(zoom)); } catch (e) {} };
+const ptrs = new Map();
+const pinchDist = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+C.addEventListener('pointerdown', e => {
+  ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY}); C.setPointerCapture(e.pointerId);
+  if (ptrs.size >= 2) { joy = null; pinchLock = true; pinch = {d0: pinchDist(), z0: zoom}; }
+  else if (!pinchLock) joy = {id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY};
+});
+C.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY;
+  if (pinch && ptrs.size >= 2) setZoom(pinch.z0 * pinchDist() / pinch.d0);
+  else if (joy && e.pointerId === joy.id) { joy.x = e.clientX; joy.y = e.clientY; }
+});
+const endPtr = e => {
+  ptrs.delete(e.pointerId);
+  if (joy && e.pointerId === joy.id) joy = null;
+  if (ptrs.size < 2) pinch = null;
+  if (ptrs.size === 0) pinchLock = false; // after a pinch, lift all fingers before walking again
+};
+C.addEventListener('pointerup', endPtr); C.addEventListener('pointercancel', endPtr);
+C.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * .0015)); }, {passive: false});
 
 let resetArmed = 0;
 const $reset = document.getElementById('reset');
@@ -650,7 +670,8 @@ function draw() {
   const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#d6efe2'); bg.addColorStop(1, '#bfe2cf');
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   cam.x += (player.x - cam.x) * .12; cam.y += (player.y - 40 - cam.y) * .12;
-  ctx.setTransform(DPR * Z, 0, 0, DPR * Z, DPR * (W / 2 - cam.x * Z), DPR * (H / 2 - cam.y * Z));
+  const ZZ = Z * zoom;
+  ctx.setTransform(DPR * ZZ, 0, 0, DPR * ZZ, DPR * (W / 2 - cam.x * ZZ), DPR * (H / 2 - cam.y * ZZ));
 
   drawGround();
   const builtAreas = AREAS.map((A, i) => ({...A, i})).filter(A => !A.id || has(A.id));
